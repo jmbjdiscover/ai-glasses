@@ -1,0 +1,16 @@
+{
+  "name": "AI 안경 비서",
+  "short_name": "AI 안경",
+  "description": "안경을 블루투스로 연결해 Gemini와 실시간으로 대화하고, 보고 묻고, 통역하고, 메모하는 앱",
+  "lang": "ko",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0e1a2b",
+  "theme_color": "#0e1a2b",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
