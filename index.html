@@ -131,6 +131,11 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
       <option>영어</option><option>일본어</option><option>중국어</option><option>베트남어</option><option>태국어</option>
       <option>스페인어</option><option>프랑스어</option><option>독일어</option><option>러시아어</option><option>인도네시아어</option>
     </select>
+    <label for="tdir">방식</label>
+    <select id="tdir">
+      <option value="in">듣기 통역 (상대 말 → 한국어)</option>
+      <option value="both">서로 통역 (양쪽 다)</option>
+    </select>
   </div>
 
   <div class="stage" id="stage">
@@ -238,6 +243,11 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
     <div class="field">
       <label for="extra">AI에게 알려 둘 것 (선택)</label>
       <textarea id="extra" rows="3" placeholder="예: 존댓말로 짧게 답해 줘. 나는 서울에 살아."></textarea>
+    </div>
+    <div class="field">
+      <label for="micSel">마이크</label>
+      <select id="micSel"><option value="">기본 마이크 (보통 안경)</option></select>
+      <div class="hint">상대방 목소리가 잘 안 잡히면 휴대폰 마이크로 바꿔 보세요. 목록은 대화를 한 번 시작한 뒤에 보입니다.</div>
     </div>
     <div class="field">
       <label class="check"><input type="checkbox" id="halfDuplex"> AI가 말하는 동안 마이크 끄기</label>

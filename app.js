@@ -41,6 +41,8 @@ const S = {
   get mediaKeys() { return store.get('mediaKeys', false); },
   get mode() { return store.get('mode', 'assistant'); },
   get lang() { return store.get('lang', '영어'); },
+  get tdir() { return store.get('tdir', 'in'); },
+  get micId() { return store.get('micId', ''); },
 };
 
 // 테스트용: localhost 에서만 ?mock=ws://... 로 가짜 서버에 붙을 수 있게 함
@@ -74,7 +76,9 @@ function systemPrompt(mode) {
   const modeText = {
     assistant: '지금은 비서 모드야. 무엇이든 도와줘.',
     look: '지금은 보고 묻기 모드야. 카메라에 보이는 것을 중심으로 답해. 물건, 음식, 식물, 약, 제품, 표지판 등을 알아보고 쓸모 있는 정보를 짧게 알려 줘. 확실하지 않으면 그렇다고 말해.',
-    translate: `지금은 통역 모드야. 너는 통역사로만 행동해. 한국어가 들리면 ${S.lang}로, ${S.lang}가 들리면 한국어로 바로 옮겨 말해. 네 의견, 설명, 인사말은 붙이지 말고 번역문만 말해. 사용자가 "통역 그만"이라고 하면 그때만 평소처럼 대화해.`,
+    translate: S.tdir === 'both'
+      ? `지금은 서로 통역 모드야. 너는 통역사로만 행동해. 한국어가 들리면 ${S.lang}로, ${S.lang}나 다른 외국어가 들리면 한국어로 바로 옮겨 말해. 네 의견, 설명, 인사말, "번역하면" 같은 말은 붙이지 말고 번역문만 또박또박 말해. 질문에 대답하지 말고 질문도 그대로 번역만 해. 사용자가 "통역 그만"이라고 하면 그때만 평소처럼 대화해.`
+      : `지금은 듣기 통역 모드야. 사용자는 한국인이고, 앞에 있는 외국인의 말을 한국어로 듣고 싶어 해. ${S.lang}나 다른 외국어가 들리면 그 말을 자연스러운 한국어로 바로 옮겨 말해. 번역문만 말하고 네 의견, 설명, "번역하면" 같은 말은 붙이지 마. 외국인이 질문을 해도 대답하지 말고 질문을 한국어로 옮기기만 해. 한국어가 들리면 사용자나 주변 사람의 말이니 아무 말도 하지 마. 잘 안 들린 부분은 지어내지 말고 "잘 안 들렸어요"라고만 말해. 사용자가 한국어로 "통역 그만"이라고 하면 그때만 평소처럼 대화해.`,
     read: '지금은 글자 읽기 모드야. 카메라에 보이는 글자를 읽어 줘. 짧으면 그대로 읽고, 길면 핵심만 요약해. 외국어면 한국어로 옮겨서 말해. 메뉴판이면 메뉴와 가격을, 약 봉투나 안내문이면 중요한 주의사항을 먼저 말해.',
   };
   return base.filter(Boolean).join('\n') + '\n' + modeText[mode];
@@ -167,7 +171,12 @@ const audio = {
   },
   async startMic(onChunk) {
     await this.init();
-    this.micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+    const base = { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 };
+    if (S.micId) {
+      try { this.micStream = await navigator.mediaDevices.getUserMedia({ audio: { ...base, deviceId: { exact: S.micId } } }); }
+      catch { this.micStream = null; toast('고른 마이크를 찾지 못해 기본 마이크를 써요'); }
+    }
+    if (!this.micStream) this.micStream = await navigator.mediaDevices.getUserMedia({ audio: base });
     this.src = this.ctx.createMediaStreamSource(this.micStream);
     this.node = new AudioWorkletNode(this.ctx, 'cap');
     this.sink = this.ctx.createGain(); this.sink.gain.value = 0;
@@ -307,7 +316,7 @@ const live = {
         if (p.inlineData && p.inlineData.data && /audio/.test(p.inlineData.mimeType || 'audio')) audio.play(p.inlineData.data, p.inlineData.mimeType);
       }
     }
-    if (sc.outputTranscription && sc.outputTranscription.text) { if (this.inBuf) this.flushIn(); this.outBuf += sc.outputTranscription.text; liveBubble('ai', this.outBuf); }
+    if (sc.outputTranscription && sc.outputTranscription.text) { if (this.inBuf) this.flushIn(); this.outBuf += sc.outputTranscription.text; liveBubble('ai', this.outBuf); setCaption(this.outBuf); }
     if (sc.turnComplete || sc.generationComplete) { this.flushIn(); this.flushOut(); }
   },
   flushIn() { if (this.inBuf.trim()) addLog('me', this.inBuf.trim()); this.inBuf = ''; liveBubble('me', ''); },
@@ -376,6 +385,7 @@ async function startSession() {
     addLog('sys', '마이크를 켜지 못했어요. 브라우저 설정에서 마이크 권한을 허용해 주세요.\n(' + (err && err.name ? err.name : err) + ')');
     return;
   }
+  fillMics();
   live.wanted = true; live.paused = false; live.modelIdx = 0; live.retries = 0; live.startedAt = 0;
   live.connect(false);
   $('#startBtn').classList.add('stop'); $('#startLabel').textContent = '대화 끝내기';
@@ -424,6 +434,27 @@ function enableMediaKeys() {
     const toggle = () => { if (!live.wanted) return; setMute(!live.paused); toast(live.paused ? '마이크를 껐어요' : '마이크를 켰어요'); };
     for (const a of ['play', 'pause', 'nexttrack', 'previoustrack']) { try { navigator.mediaSession.setActionHandler(a, toggle); } catch { /* */ } }
   }).catch(() => {});
+}
+
+// ---------- 통역 자막 (화면을 상대에게 보여 줄 수 있게 크게) ----------
+const caption = document.createElement('div');
+caption.id = 'caption';
+caption.setAttribute('aria-live', 'polite');
+caption.style.cssText = 'position:absolute;left:10px;right:10px;top:10px;max-height:70%;overflow:auto;background:rgba(0,0,0,.72);color:#fff;font-size:24px;line-height:1.35;font-weight:700;padding:10px 14px;border-radius:14px;display:none;z-index:2;white-space:pre-wrap;word-break:break-word';
+$('#stage').appendChild(caption);
+function setCaption(t) {
+  if (S.mode !== 'translate' || !t) { caption.style.display = 'none'; return; }
+  caption.textContent = t; caption.style.display = 'block';
+}
+
+// ---------- 마이크 목록 ----------
+async function fillMics() {
+  try {
+    const sel = $('#micSel');
+    const devs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput' && d.deviceId && d.deviceId !== 'default');
+    sel.innerHTML = '<option value="">기본 마이크 (보통 안경)</option>' + devs.map((d, i) => `<option value="${esc(d.deviceId)}">${esc(d.label || '마이크 ' + (i + 1))}</option>`).join('');
+    sel.value = devs.some((d) => d.deviceId === S.micId) ? S.micId : '';
+  } catch { /* 목록을 못 읽음 */ }
 }
 
 // ---------- 대화 기록 화면 ----------
@@ -583,6 +614,7 @@ function openSettings() {
   $('#apiKey').value = S.apiKey; $('#voice').value = S.voice; $('#liveModel').value = S.liveModel;
   $('#nickname').value = S.nickname; $('#extra').value = S.extra;
   $('#halfDuplex').checked = S.halfDuplex; $('#mediaKeys').checked = S.mediaKeys;
+  fillMics();
   const min = store.get('minutes', 0);
   const wm = store.get('workingModel', '');
   $('#usage').textContent = `지금까지 실시간 대화 약 ${Math.round(min)}분` + (wm ? ` · 마지막 연결 모델 ${wm}` : '') + ' · 비용은 Google AI Studio에서 확인할 수 있어요.';
@@ -594,18 +626,21 @@ function setMode(mode) {
   store.set('mode', mode);
   $$('.mode').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
   $('#langbar').classList.toggle('show', mode === 'translate');
+  if (mode !== 'translate') setCaption('');
   if ((mode === 'look' || mode === 'read') && !cam.on) toggleCam(true);
   if (live.wanted) { // 모드가 바뀌면 지시문을 바꾸기 위해 새로 연결
     live.closing = true; try { live.ws && live.ws.close(1000); } catch { /* */ }
     live.handle = null; live.modelIdx = Math.max(0, live.models().indexOf(store.get('workingModel', S.liveModel)));
     setTimeout(() => { if (live.wanted) live.connect(false); }, 250);
-    addLog('sys', { assistant: '비서 모드', look: '보고 묻기 모드', translate: `통역 모드 (한국어 ↔ ${S.lang})`, read: '글자 읽기 모드' }[mode] + '로 바꿨어요.');
+    addLog('sys', { assistant: '비서 모드', look: '보고 묻기 모드', translate: S.tdir === 'both' ? `서로 통역 모드 (한국어 ↔ ${S.lang})` : `듣기 통역 모드 (${S.lang} → 한국어)`, read: '글자 읽기 모드' }[mode] + '로 바꿨어요.');
   }
 }
 
 $$('.mode').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
 $('#lang').value = S.lang;
 $('#lang').addEventListener('change', () => { store.set('lang', $('#lang').value); if (S.mode === 'translate') setMode('translate'); });
+$('#tdir').value = S.tdir;
+$('#tdir').addEventListener('change', () => { store.set('tdir', $('#tdir').value); if (S.mode === 'translate') setMode('translate'); });
 $('#startBtn').addEventListener('click', () => { if (live.wanted) stopSession(); else startSession(); });
 $('#muteBtn').addEventListener('click', () => setMute(!live.paused));
 $('#camBtn').addEventListener('click', () => toggleCam());
@@ -671,6 +706,7 @@ $('#settings').addEventListener('close', () => {
   store.set('extra', $('#extra').value.trim());
   store.set('halfDuplex', $('#halfDuplex').checked);
   store.set('mediaKeys', $('#mediaKeys').checked);
+  store.set('micId', $('#micSel').value);
   toast(live.wanted ? '저장했어요. 다음 대화부터 적용돼요' : '저장했어요');
   if (S.mediaKeys && live.wanted) enableMediaKeys();
 });
